@@ -1,0 +1,33 @@
+# Design
+
+## Spec (agreed 2026-11-30)
+
+- Rename mode is per tab (a CodeMirror state field). It is toggled by a command or a view-header icon and turns off in Reading view. The visual cues are a red left bar (`.cm-editor.wrm-active::before`) and a floating label inside `.cm-editor`, at the bottom-left.
+- The rename triggers when the cursor leaves the edited link or Enter is pressed (also when the mode is turned off with an edit pending). It never triggers live, on each keystroke.
+- Only the file-name part of the link is editable. The folder, extension, `#heading` and `|alias` are ordinary text.
+- Conflicting, empty or invalid names are refused, and the old text is restored.
+- Undo and redo reverse and reapply the rename.
+- Desktop only.
+
+Prior art checked: Smart Rename (mnaoumov) and F2 Quick Rename both rename the link under the cursor through a prompt, not inline, and neither has a mode.
+
+## How a rename is applied
+
+Obsidian's link updater (`fileManager.renameFile` with "Automatically update internal links") rewrites links at the positions in the metadata cache. In an open editor it dispatches a minimal-diff transaction with `userEvent: "set"`, and **that transaction is added to undo history** (verified with Obsidian 1.14.4).
+
+So the plugin works like this:
+
+1. While the mode is on, typing inside a link's name (whose target resolves) is marked `addToHistory: false`, and the link is tracked as `pending` (with its original name, the target path and the source path).
+2. On commit, the plugin puts the original name back (no history), saves the note if the disk copy differs (and waits for the cache `changed` event, up to 1 s), and calls `renameFile`. The updater then writes the new name into this editor and every other note.
+3. While the rename is in flight, `set` transactions in this editor are kept out of history.
+4. The plugin then dispatches an effects-only transaction that carries `renameEffect {from, to}`. That transaction is the undo step.
+
+## Undo
+
+`invertedEffects` (from `@codemirror/commands`) stores the swapped `renameEffect` in history. Undoing the marker dispatches `{from: new, to: old}` with `userEvent: "undo"`. An update listener performs that rename through the same in-flight path, so the updater's `set` transaction does not clear the redo stack. Redo applies the inverse of the inverse.
+
+## Pitfalls hit
+
+- `getLeavesOfType("markdown")` returns deferred (not yet loaded) views without `getMode()`. Check `leaf.view instanceof MarkdownView`.
+- Several view updates can queue a commit before the first commit clears `pending`. A stale range then ate the text after the link. Queued commits re-read the current `pending` field.
+- When a tab opens another note, Obsidian swaps the editor state. The `pending` range then maps into the new document, so commit checks the source path.
