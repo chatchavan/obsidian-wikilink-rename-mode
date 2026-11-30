@@ -20,6 +20,8 @@ interface Pending {
 	original: string;
 	/** Vault path of the file the link pointed to. */
 	targetPath: string;
+	/** Note being edited; a pending edit is dropped if the tab now shows another note. */
+	sourcePath: string;
 }
 
 /** Sets (in start-state coordinates) or clears the pending edit. */
@@ -115,6 +117,7 @@ export function renameExtension(app: App): Extension {
 					nameTo: link.nameTo,
 					original: st.sliceDoc(link.nameFrom, link.nameTo),
 					targetPath: target.path,
+					sourcePath: sourcePath(st),
 				}),
 			},
 		];
@@ -182,6 +185,7 @@ async function commit(app: App, view: EditorView, p: Pending) {
 	if (view.state.field(pendingField, false)) {
 		view.dispatch({ effects: setPending.of(null), annotations: ours.of(true) });
 	}
+	if (sourcePath(view.state) !== p.sourcePath) return;
 	const name = view.state.sliceDoc(p.nameFrom, p.nameTo);
 	if (name === p.original) return;
 
