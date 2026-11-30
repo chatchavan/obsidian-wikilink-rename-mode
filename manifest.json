@@ -1,0 +1,9 @@
+{
+	"id": "wikilink-rename-mode",
+	"name": "Wikilink Rename Mode",
+	"version": "0.1.0",
+	"minAppVersion": "1.5.0",
+	"description": "A per-tab Rename mode: editing a wikilink's file name renames the linked file.",
+	"author": "Chat Wacharamanotham",
+	"isDesktopOnly": true
+}

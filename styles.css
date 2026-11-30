@@ -1,0 +1,39 @@
+/* Rename mode: red bar on the editor's left margin. */
+.cm-editor.wrm-active::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0;
+	width: 4px;
+	background-color: var(--color-red);
+	z-index: 10;
+	pointer-events: none;
+}
+
+/* Rename mode: persistent label at the editor's bottom-left. */
+.cm-editor .wrm-label {
+	position: absolute;
+	left: 10px;
+	bottom: 8px;
+	z-index: 10;
+	padding: 2px 8px;
+	border-radius: var(--radius-s);
+	background-color: var(--color-red);
+	color: var(--text-on-accent);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-semibold);
+	letter-spacing: 0.05em;
+	pointer-events: none;
+}
+
+/* View-header icon while the mode is on. */
+.view-action.wrm-action-on {
+	color: var(--color-red);
+}
+
+/* The link being edited, before the rename is applied. */
+.wrm-pending {
+	text-decoration: underline wavy var(--color-red);
+	text-decoration-skip-ink: none;
+}

@@ -1,0 +1,23 @@
+{
+	"name": "obsidian-wikilink-rename-mode",
+	"version": "0.1.0",
+	"description": "A per-tab Rename mode: editing a wikilink's file name renames the linked file.",
+	"main": "main.js",
+	"private": true,
+	"scripts": {
+		"dev": "node esbuild.config.mjs",
+		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+		"install-local": "node scripts/install-local.mjs"
+	},
+	"license": "MIT",
+	"devDependencies": {
+		"@codemirror/commands": "^6.0.0",
+		"@codemirror/state": "^6.0.0",
+		"@codemirror/view": "^6.0.0",
+		"@types/node": "^20.11.0",
+		"esbuild": "^0.20.0",
+		"obsidian": "latest",
+		"tslib": "^2.6.2",
+		"typescript": "^5.3.3"
+	}
+}
