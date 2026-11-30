@@ -13,6 +13,7 @@ import {
 	renameEffect,
 	replaceRanges,
 	sourcePath,
+	summary,
 } from "./executor";
 import { dlog } from "./debug";
 
@@ -212,8 +213,8 @@ async function commit(app: App, view: EditorView, p: Pending) {
 	const done = await applyRenames(app, view, [{ from: p.targetPath, to: newPath }]);
 	if (!done) return;
 	view.dispatch({
-		effects: renameEffect.of(done),
+		effects: renameEffect.of(done.pairs),
 		annotations: [ours.of(true), Transaction.userEvent.of("wrm.rename")],
 	});
-	new Notice(`Renamed "${p.original}" → "${name}"`);
+	new Notice(summary(done));
 }

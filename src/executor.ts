@@ -90,7 +90,7 @@ export async function applyRenames(
 	app: App,
 	view: EditorView | null,
 	pairs: RenamePair[]
-): Promise<RenamePair[] | null> {
+): Promise<RenameResult | null> {
 	const items: { file: TFile; to: string; oldBase: string; from: string }[] = [];
 	for (const p of pairs) {
 		const file = app.vault.getAbstractFileByPath(p.from);
@@ -128,6 +128,18 @@ export async function applyRenames(
 		}
 
 		// Rename whatever has a free destination; break cycles through a temporary name.
+		// Obsidian's own "Updated N links" notices are folded into the caller's single notice;
+		// links touched by a temporary rename are counted once, at the final rename.
+		let links: number | null = null;
+		const step = async (file: TFile, to: string, counted: boolean) => {
+			const stop = captureNotices();
+			try {
+				await app.fileManager.renameFile(file, to);
+			} finally {
+				const n = sumOf(await stop(), /(\d+)\s+links?\b/i);
+				if (counted && n !== null) links = (links ?? 0) + n;
+			}
+		};
 		const todo = [...items];
 		while (todo.length) {
 			const idx = todo.findIndex((i) => {
@@ -136,14 +148,14 @@ export async function applyRenames(
 			});
 			if (idx >= 0) {
 				const [i] = todo.splice(idx, 1);
-				if (i && i.file.path !== i.to) await app.fileManager.renameFile(i.file, i.to);
+				if (i && i.file.path !== i.to) await step(i.file, i.to, true);
 				continue;
 			}
 			const first = todo[0];
 			if (!first) break;
 			const tmp = pathWithName(first.file, `${first.file.basename}.wrm-${Date.now()}`);
 			dlog("rename.tmp", { from: first.file.path, tmp });
-			await app.fileManager.renameFile(first.file, tmp);
+			await step(first.file, tmp, false);
 		}
 
 		if (view && own) {
@@ -161,13 +173,69 @@ export async function applyRenames(
 				if (md instanceof MarkdownView) await md.save();
 			}
 		}
-		return items.map((i) => ({ from: i.from, to: i.file.path }));
+		return { pairs: items.map((i) => ({ from: i.from, to: i.file.path })), links };
 	} catch (e) {
 		new Notice(`Rename failed: ${e instanceof Error ? e.message : String(e)}`);
 		return null;
 	} finally {
 		view?.dispatch({ effects: setInFlight.of(false), annotations: ours.of(true) });
 	}
+}
+
+export interface RenameResult {
+	pairs: RenamePair[];
+	/** Links Obsidian reported updating (null when its notices couldn't be read). */
+	links: number | null;
+}
+
+/** One notice text for a finished rename (or batch). */
+export function summary(res: RenameResult, verb = "Renamed"): string {
+	const base = (p: string) => p.split("/").pop()?.replace(/\.[^.]+$/, "") ?? p;
+	const first = res.pairs[0];
+	let text =
+		res.pairs.length === 1 && first
+			? `${verb} "${base(first.from)}" → "${base(first.to)}"`
+			: `${verb} ${res.pairs.length} files`;
+	if (res.links !== null) text += ` · updated ${res.links} link${res.links === 1 ? "" : "s"}`;
+	return text;
+}
+
+/**
+ * Hides every notice that appears until the returned function is called, and returns their
+ * texts. Obsidian shows "Updated N links in M files." after each rename; the plugin shows one
+ * notice of its own instead.
+ */
+function captureNotices(): () => Promise<string[]> {
+	const texts: string[] = [];
+	const grab = (n: Node) => {
+		if (!(n instanceof HTMLElement)) return;
+		const notices = n.matches(".notice") ? [n] : Array.from(n.querySelectorAll<HTMLElement>(".notice"));
+		for (const el of notices) {
+			// Obsidian's link-update notices always carry counts; leave anything else alone.
+			const text = el.textContent ?? "";
+			if (!/\d/.test(text)) continue;
+			texts.push(text);
+			el.remove();
+		}
+	};
+	const obs = new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach(grab)));
+	obs.observe(document.body, { childList: true, subtree: true });
+	return async () => {
+		await sleep(30);
+		obs.takeRecords().forEach((r) => r.addedNodes.forEach(grab));
+		obs.disconnect();
+		dlog("notices", { texts });
+		return texts;
+	};
+}
+
+function sumOf(texts: string[], re: RegExp): number | null {
+	let sum: number | null = null;
+	for (const t of texts) {
+		const m = t.match(re);
+		if (m?.[1]) sum = (sum ?? 0) + Number(m[1]);
+	}
+	return sum;
 }
 
 /** True when the index lists `source` as linking to `target`. */
@@ -233,7 +301,7 @@ export async function until(test: () => boolean | Promise<boolean>, timeout: num
 	for (;;) {
 		if (await test()) return true;
 		if (Date.now() > end) return false;
-		await sleep(50);
+		await sleep(30);
 	}
 }
 

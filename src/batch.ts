@@ -16,6 +16,7 @@ import {
 	renameEffect,
 	replaceRanges,
 	sourcePath,
+	summary,
 } from "./executor";
 import { dlog } from "./debug";
 
@@ -161,10 +162,10 @@ export async function commitBatch(app: App, view: EditorView): Promise<boolean> 
 	const done = await applyRenames(app, view, p.pairs);
 	if (!done) return false;
 	view.dispatch({
-		effects: renameEffect.of(done),
+		effects: renameEffect.of(done.pairs),
 		annotations: [ours.of(true), Transaction.userEvent.of("wrm.rename")],
 	});
-	new Notice(`Renamed ${done.length} file${done.length > 1 ? "s" : ""}.`);
+	new Notice(summary(done));
 	return true;
 }
 
@@ -186,7 +187,7 @@ export async function resolveOrphan(app: App, orphan: OrphanBatch, commit: boole
 		} else {
 			if (file instanceof TFile) await resetOnDisk(app, file, orphan);
 			const done = await applyRenames(app, null, p.pairs);
-			if (done) new Notice(`Renamed ${done.length} file${done.length > 1 ? "s" : ""}.`);
+			if (done) new Notice(summary(done));
 			return !!done;
 		}
 	}

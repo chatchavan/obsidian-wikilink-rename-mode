@@ -2,7 +2,7 @@ import { Extension } from "@codemirror/state";
 import { invertedEffects } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { App, Notice } from "obsidian";
-import { RenamePair, applyRenames, renameEffect } from "./executor";
+import { RenamePair, applyRenames, renameEffect, summary } from "./executor";
 
 /**
  * Makes renames part of the editor's undo history. A commit's history entry carries a
@@ -32,11 +32,5 @@ export function undoExtension(app: App): Extension {
 
 async function replay(app: App, view: EditorView, pairs: RenamePair[]) {
 	const done = await applyRenames(app, view, pairs);
-	if (!done) return;
-	const names = done.map((p) => `"${base(p.from)}" → "${base(p.to)}"`);
-	new Notice(`Renamed ${names.join(", ")}`);
-}
-
-function base(path: string) {
-	return path.split("/").pop()?.replace(/\.[^.]+$/, "") ?? path;
+	if (done) new Notice(summary(done));
 }
