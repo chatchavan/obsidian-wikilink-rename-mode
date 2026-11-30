@@ -8,7 +8,7 @@ import {
 } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
 import { App, MarkdownView, Notice, TFile, editorInfoField } from "obsidian";
-import { INVALID_NAME_RE, linkAround, linkOverlapping } from "./links";
+import { INVALID_NAME_RE, linkAround, linkOverlapping, linksOnLine } from "./links";
 import { isRenameMode, renameModeField, setRenameMode } from "./mode";
 import { dlog } from "./debug";
 
@@ -254,8 +254,18 @@ export async function renameFile(app: App, view: EditorView, file: TFile, newPat
 		if (md instanceof MarkdownView && own) {
 			await md.save();
 			const synced = await until(() => cacheMatches(app, own, view.state.doc.toString()), 2000);
-			dlog("rename.pre", { synced });
+			// The updater only rewrites notes the index lists as linking to `file`. Link
+			// resolution is queued, so a link that pointed nowhere earlier can still be listed
+			// as unresolved; ask for it to be resolved again and wait.
+			let indexed = linksTo(app, own, file);
+			if (!indexed) {
+				// eslint-disable-next-line @typescript-eslint/no-explicit-any
+				(app.metadataCache as any).resolveLinks?.(own.path);
+				indexed = await until(() => linksTo(app, own, file), 1000);
+			}
+			dlog("rename.pre", { synced, indexed });
 		}
+		const oldBase = file.basename;
 		await app.fileManager.renameFile(file, newPath);
 		if (own) {
 			let disk = "";
@@ -265,6 +275,11 @@ export async function renameFile(app: App, view: EditorView, file: TFile, newPat
 			}, 1500);
 			dlog("rename.post", { caughtUp });
 			if (!caughtUp) applyText(view, disk);
+			const fixed = fixupLinks(app, view, own.path, oldBase, file);
+			if (fixed) {
+				dlog("rename.fixup", { fixed });
+				if (md instanceof MarkdownView) await md.save();
+			}
 		}
 		return true;
 	} catch (e) {
@@ -273,6 +288,35 @@ export async function renameFile(app: App, view: EditorView, file: TFile, newPat
 	} finally {
 		view.dispatch({ effects: setInFlight.of(false), annotations: ours.of(true) });
 	}
+}
+
+/** True when the index lists `source` as linking to `target`. */
+function linksTo(app: App, source: TFile, target: TFile): boolean {
+	return !!app.metadataCache.resolvedLinks[source.path]?.[target.path];
+}
+
+/**
+ * Fallback for links Obsidian's updater missed: every link in the editor whose file name is
+ * `oldBase`, that no longer resolves, and that resolves to `file` with the new name, gets
+ * the new name. Returns how many were changed.
+ */
+function fixupLinks(app: App, view: EditorView, source: string, oldBase: string, file: TFile): number {
+	const doc = view.state.doc;
+	const changes: { from: number; to: number; insert: string }[] = [];
+	for (let n = 1; n <= doc.lines; n++) {
+		const line = doc.line(n);
+		if (!line.text.includes("[[")) continue;
+		for (const l of linksOnLine(doc, line.from)) {
+			if (doc.sliceString(l.nameFrom, l.nameTo) !== oldBase) continue;
+			if (app.metadataCache.getFirstLinkpathDest(l.linkpath, source)) continue;
+			const prefix = doc.sliceString(l.from + 2, l.nameFrom);
+			const suffix = doc.sliceString(l.nameTo, l.from + 2 + l.linkpath.length);
+			if (app.metadataCache.getFirstLinkpathDest(prefix + file.basename + suffix, source) !== file) continue;
+			changes.push({ from: l.nameFrom, to: l.nameTo, insert: file.basename });
+		}
+	}
+	if (changes.length) view.dispatch({ changes, annotations: [ours.of(true), noHistory] });
+	return changes.length;
 }
 
 /** True when every cached link of `file` sits at the same text in `text`. */
