@@ -2,15 +2,15 @@ import {
 	Annotation,
 	EditorState,
 	Extension,
-	Prec,
 	StateEffect,
 	StateField,
 	Transaction,
 } from "@codemirror/state";
-import { Decoration, EditorView, ViewPlugin, ViewUpdate, keymap } from "@codemirror/view";
+import { Decoration, EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
 import { App, MarkdownView, Notice, TFile, editorInfoField } from "obsidian";
-import { INVALID_NAME_RE, linkAround } from "./links";
+import { INVALID_NAME_RE, linkAround, linkOverlapping } from "./links";
 import { isRenameMode, renameModeField, setRenameMode } from "./mode";
+import { dlog } from "./debug";
 
 /** A link whose file name is being edited, not yet applied. */
 interface Pending {
@@ -30,19 +30,9 @@ const setPending = StateEffect.define<Pending | null>();
 export const pendingField = StateField.define<Pending | null>({
 	create: () => null,
 	update(value, tr) {
-		if (value) {
-			const nameFrom = tr.changes.mapPos(value.nameFrom, -1);
-			const nameTo = tr.changes.mapPos(value.nameTo, 1);
-			value = { ...value, nameFrom, nameTo: Math.max(nameFrom, nameTo) };
-		}
+		if (value) value = mapPending(value, tr);
 		for (const e of tr.effects) {
-			if (e.is(setPending)) {
-				value = e.value && {
-					...e.value,
-					nameFrom: tr.changes.mapPos(e.value.nameFrom, -1),
-					nameTo: tr.changes.mapPos(e.value.nameTo, 1),
-				};
-			}
+			if (e.is(setPending)) value = e.value && mapPending(e.value, tr);
 			if (e.is(setRenameMode) && !e.value) value = null;
 		}
 		return value;
@@ -54,6 +44,20 @@ export const pendingField = StateField.define<Pending | null>({
 				: Decoration.none
 		),
 });
+
+/**
+ * Maps a pending edit through a transaction and re-anchors it to the link's current name,
+ * so a change that rewrites the whole link (e.g. accepting a link suggestion) cannot make
+ * the brackets part of the name. Dropped when no link is left there.
+ */
+function mapPending(p: Pending, tr: Transaction): Pending | null {
+	if (tr.changes.empty) return p;
+	const from = tr.changes.mapPos(p.nameFrom, -1);
+	const to = Math.max(from, tr.changes.mapPos(p.nameTo, 1));
+	const link = linkOverlapping(tr.newDoc, from, to);
+	if (!link) return null;
+	return { ...p, nameFrom: link.nameFrom, nameTo: link.nameTo };
+}
 
 /** True while this editor waits for Obsidian to rewrite its link after a rename. */
 const setInFlight = StateEffect.define<boolean>();
@@ -99,13 +103,17 @@ export function renameExtension(app: App): Extension {
 		tr.changes.iterChangedRanges((fromA, toA) => ranges.push([fromA, toA]));
 		const pending = st.field(pendingField, false);
 		if (pending) {
-			const inside = ranges.every(([a, b]) => a >= pending.nameFrom && b <= pending.nameTo);
+			// Any edit within the pending link (brackets included) stays out of history.
+			const link = linkOverlapping(st.doc, pending.nameFrom, pending.nameTo);
+			const inside =
+				link && ranges.every(([a, b]) => a >= link.from && b <= link.to);
 			return inside ? [tr, { annotations: noHistory }] : tr;
 		}
 		const first = ranges[0];
 		if (!first) return tr;
 		const link = linkAround(st, first[0], first[1]);
-		if (!link || !ranges.every(([a, b]) => a >= link.nameFrom && b <= link.nameTo)) return tr;
+		if (!link || !link.linkpath.trim()) return tr;
+		if (!ranges.every(([a, b]) => a >= link.nameFrom && b <= link.nameTo)) return tr;
 		const target = app.metadataCache.getFirstLinkpathDest(link.linkpath, sourcePath(st));
 		if (!target) return tr;
 		return [
@@ -140,6 +148,8 @@ export function renameExtension(app: App): Extension {
 					return;
 				}
 				if (!p) return;
+				// Link suggestions point at other files, which is never a rename; hide them.
+				if (u.docChanged) queue(() => closeSuggest(app));
 				const outside = u.state.selection.ranges.some(
 					(r) => r.from < p.nameFrom || r.to > p.nameTo
 				);
@@ -155,24 +165,27 @@ export function renameExtension(app: App): Extension {
 		}
 	);
 
-	/** Enter inside the pending link commits instead of inserting a line break. */
-	const enter = Prec.highest(
-		keymap.of([
-			{
-				key: "Enter",
-				run: (view) => {
-					const p = view.state.field(pendingField, false);
-					if (!p || !isRenameMode(view)) return false;
-					const sel = view.state.selection.main;
-					if (sel.from < p.nameFrom || sel.to > p.nameTo) return false;
-					void commit(app, view, p);
-					return true;
-				},
-			},
-		])
-	);
+	return [pendingField, inFlightField, filter, watcher];
+}
 
-	return [pendingField, inFlightField, filter, watcher, enter];
+/**
+ * Enter inside the pending link commits instead of inserting a line break. Called from a
+ * window capture-phase listener, because Obsidian's link suggester takes Enter before
+ * CodeMirror's keymaps see it. Returns true when it handled the key.
+ */
+export function commitOnEnter(app: App, view: EditorView): boolean {
+	const p = view.state.field(pendingField, false);
+	if (!p || !isRenameMode(view)) return false;
+	const sel = view.state.selection.main;
+	if (sel.from < p.nameFrom || sel.to > p.nameTo) return false;
+	closeSuggest(app);
+	void commit(app, view, p);
+	return true;
+}
+
+function closeSuggest(app: App) {
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	(app.workspace as any).editorSuggest?.currentSuggest?.close?.();
 }
 
 function queue(fn: () => unknown) {
@@ -187,6 +200,7 @@ async function commit(app: App, view: EditorView, p: Pending) {
 	}
 	if (sourcePath(view.state) !== p.sourcePath) return;
 	const name = view.state.sliceDoc(p.nameFrom, p.nameTo);
+	dlog("commit", { p, name });
 	if (name === p.original) return;
 
 	const restore = (msg: string) => {

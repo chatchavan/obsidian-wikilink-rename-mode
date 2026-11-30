@@ -1,16 +1,18 @@
 import { MarkdownView, Plugin } from "obsidian";
 import { EditorView } from "@codemirror/view";
 import { isRenameMode, modeExtension, setRenameMode } from "./mode";
-import { renameExtension } from "./rename";
+import { commitOnEnter, pendingField, renameExtension } from "./rename";
+import { debugExtension, debugLog } from "./debug";
 import { undoExtension } from "./undo";
 
 const ICON = "text-cursor-input";
 
 export default class WikilinkRenameModePlugin extends Plugin {
 	private actions = new WeakMap<MarkdownView, HTMLElement>();
+	debugLog = debugLog;
 
 	async onload() {
-		this.registerEditorExtension([modeExtension, renameExtension(this.app), undoExtension(this.app)]);
+		this.registerEditorExtension([modeExtension, renameExtension(this.app), undoExtension(this.app), debugExtension(this.app, (v) => v.state.field(pendingField, false))]);
 
 		this.addCommand({
 			id: "toggle-rename-mode",
@@ -23,6 +25,22 @@ export default class WikilinkRenameModePlugin extends Plugin {
 				return true;
 			},
 		});
+
+		this.registerDomEvent(
+			window,
+			"keydown",
+			(e) => {
+				if (e.key !== "Enter" || e.isComposing || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+				const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+				const cm = view && cmOf(view);
+				if (!cm || !(e.target instanceof Node) || !cm.contentDOM.contains(e.target)) return;
+				if (commitOnEnter(this.app, cm)) {
+					e.preventDefault();
+					e.stopImmediatePropagation();
+				}
+			},
+			{ capture: true }
+		);
 
 		this.registerEvent(this.app.workspace.on("layout-change", () => this.syncViews()));
 		this.app.workspace.onLayoutReady(() => this.syncViews());

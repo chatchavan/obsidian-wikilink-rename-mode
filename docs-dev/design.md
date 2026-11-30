@@ -31,3 +31,9 @@ So the plugin works like this:
 - `getLeavesOfType("markdown")` returns deferred (not yet loaded) views without `getMode()`. Check `leaf.view instanceof MarkdownView`.
 - Several view updates can queue a commit before the first commit clears `pending`. A stale range then ate the text after the link. Queued commits re-read the current `pending` field.
 - When a tab opens another note, Obsidian swaps the editor state. The `pending` range then maps into the new document, so commit checks the source path.
+- **Obsidian's link suggester** (it opens while typing inside `[[…]]`, but only for real keystrokes, not for dispatched transactions) takes Enter before CodeMirror keymaps see it. Accepting a suggestion replaces the whole link (`[[Test 2x]]`, brackets included) and puts the cursor after `]]`. With a plain mapped range, the brackets became part of the "name". The rename was then refused, and restoring the old name over that range wiped out the brackets. Fixes:
+  - After every change, the pending edit is re-anchored to the link's parsed name range (`mapPending`), and dropped if no link is left.
+  - Any change within the pending link's brackets stays out of history.
+  - Enter is caught by a window capture-phase `keydown` listener (target inside this editor's `contentDOM`), not a CodeMirror keymap.
+  - The suggester is closed while a link edit is pending (its suggestions point at other files, so they are never a rename).
+- To reproduce real-key behaviour, the plugin keeps a debug log, `app.plugins.plugins['wikilink-rename-mode'].debugLog`. It records transactions, key presses (with whether a suggester was open) and commit decisions while Rename mode is on. Scripted keystrokes through System Events are blocked on this machine (no Accessibility permission).
