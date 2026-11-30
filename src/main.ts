@@ -1,6 +1,7 @@
 import { MarkdownView, Plugin } from "obsidian";
 import { EditorView } from "@codemirror/view";
 import { isRenameMode, modeExtension, setRenameMode } from "./mode";
+import { renameExtension } from "./rename";
 
 const ICON = "text-cursor-input";
 
@@ -8,7 +9,7 @@ export default class WikilinkRenameModePlugin extends Plugin {
 	private actions = new WeakMap<MarkdownView, HTMLElement>();
 
 	async onload() {
-		this.registerEditorExtension([modeExtension]);
+		this.registerEditorExtension([modeExtension, renameExtension(this.app)]);
 
 		this.addCommand({
 			id: "toggle-rename-mode",
