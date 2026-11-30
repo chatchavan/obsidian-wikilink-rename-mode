@@ -37,3 +37,36 @@
 	text-decoration: underline wavy var(--color-red);
 	text-decoration-skip-ink: none;
 }
+
+/* Label buttons (batch mode). Wraps in narrow panes, clear of Obsidian's backlinks pill. */
+.cm-editor .wrm-label {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 6px;
+	max-width: 55%;
+	pointer-events: auto;
+}
+.cm-editor .wrm-label .wrm-btn {
+	height: auto;
+	padding: 1px 8px;
+	font-size: var(--font-ui-smaller);
+	background-color: var(--background-primary);
+	color: var(--color-red);
+	box-shadow: none;
+	cursor: pointer;
+}
+.cm-editor .wrm-label .wrm-btn[disabled] {
+	opacity: 0.5;
+	cursor: default;
+}
+
+/* Batch mode: edited links (tooltip "Old → New"), and ones with a problem. */
+.wrm-batch-changed {
+	background-color: rgba(var(--color-yellow-rgb), 0.35);
+	border-radius: 2px;
+}
+.wrm-batch-error {
+	background-color: rgba(var(--color-red-rgb), 0.35);
+	border-radius: 2px;
+}

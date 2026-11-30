@@ -1,19 +1,19 @@
 import { Extension } from "@codemirror/state";
 import { invertedEffects } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
-import { App, Notice, TFile } from "obsidian";
-import { renameEffect, renameFile } from "./rename";
+import { App, Notice } from "obsidian";
+import { RenamePair, applyRenames, renameEffect } from "./executor";
 
 /**
- * Makes renames part of the editor's undo history. The rename's history entry carries a
- * `renameEffect`; undoing it yields the inverse effect (and redoing, the original), which
- * this extension carries out as a real rename.
+ * Makes renames part of the editor's undo history. A commit's history entry carries a
+ * `renameEffect` with its pairs; undoing it yields the inverse pairs (and redoing, the
+ * original ones), which this extension carries out as real renames.
  */
 export function undoExtension(app: App): Extension {
 	const inverse = invertedEffects.of((tr) =>
 		tr.effects
 			.filter((e) => e.is(renameEffect))
-			.map((e) => renameEffect.of({ from: e.value.to, to: e.value.from }))
+			.map((e) => renameEffect.of((e.value as RenamePair[]).map((p) => ({ from: p.to, to: p.from }))))
 	);
 
 	const listener = EditorView.updateListener.of((u) => {
@@ -21,8 +21,8 @@ export function undoExtension(app: App): Extension {
 			if (!tr.isUserEvent("undo") && !tr.isUserEvent("redo")) continue;
 			for (const e of tr.effects) {
 				if (!e.is(renameEffect)) continue;
-				const { from, to } = e.value;
-				window.setTimeout(() => void replay(app, u.view, from, to), 0);
+				const pairs = e.value;
+				window.setTimeout(() => void replay(app, u.view, pairs), 0);
 			}
 		}
 	});
@@ -30,18 +30,13 @@ export function undoExtension(app: App): Extension {
 	return [inverse, listener];
 }
 
-async function replay(app: App, view: EditorView, from: string, to: string) {
-	const file = app.vault.getAbstractFileByPath(from);
-	if (!(file instanceof TFile)) {
-		new Notice(`Cannot undo rename: "${from}" no longer exists.`);
-		return;
-	}
-	if (app.vault.getAbstractFileByPath(to)) {
-		new Notice(`Cannot undo rename: "${to}" already exists.`);
-		return;
-	}
-	const before = file.basename;
-	if (await renameFile(app, view, file, to)) {
-		new Notice(`Renamed "${before}" → "${file.basename}"`);
-	}
+async function replay(app: App, view: EditorView, pairs: RenamePair[]) {
+	const done = await applyRenames(app, view, pairs);
+	if (!done) return;
+	const names = done.map((p) => `"${base(p.from)}" → "${base(p.to)}"`);
+	new Notice(`Renamed ${names.join(", ")}`);
+}
+
+function base(path: string) {
+	return path.split("/").pop()?.replace(/\.[^.]+$/, "") ?? path;
 }
