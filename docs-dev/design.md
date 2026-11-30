@@ -18,7 +18,7 @@ Obsidian's link updater (`fileManager.renameFile` with "Automatically update int
 So the plugin works like this:
 
 1. While the mode is on, typing inside a link's name (whose target resolves) is marked `addToHistory: false`, and the link is tracked as `pending` (with its original name, the target path and the source path).
-2. On commit, the plugin puts the original name back (no history), saves the note if the disk copy differs (and waits for the cache `changed` event, up to 1 s), and calls `renameFile`. The updater then writes the new name into this editor and every other note.
+2. On commit, the plugin puts the original name back (no history), always saves the note, and waits (up to 2 s) until every cached link position matches the editor text. Then it calls `renameFile`. The updater writes the new name into this editor and every other note. Afterwards the plugin waits (up to 1.5 s) for the editor to equal the disk content. If it doesn't, the plugin applies the disk content itself as one minimal, history-free change.
 3. While the rename is in flight, `set` transactions in this editor are kept out of history.
 4. The plugin then dispatches an effects-only transaction that carries `renameEffect {from, to}`. That transaction is the undo step.
 
@@ -37,3 +37,4 @@ So the plugin works like this:
   - Enter is caught by a window capture-phase `keydown` listener (target inside this editor's `contentDOM`), not a CodeMirror keymap.
   - The suggester is closed while a link edit is pending (its suggestions point at other files, so they are never a rename).
 - To reproduce real-key behaviour, the plugin keeps a debug log, `app.plugins.plugins['wikilink-rename-mode'].debugLog`. It records transactions, key presses (with whether a suggester was open) and commit decisions while Rename mode is on. Scripted keystrokes through System Events are blocked on this machine (no Accessibility permission).
+- **A real-typing failure, seen once:** two renames of the same file a few seconds apart (`Test 2` → `Test 2x`, then deleting the `x`). The second rename updated the file but not the open editor (no `set` transaction arrived), and the editor's autosave then wrote the old link back to disk. The likely cause is that Obsidian doesn't reload an editor that has unsaved changes. Dispatched-transaction tests never reproduced it. Fixes: save unconditionally before renaming, wait for the cache to match, and verify, then apply the disk content afterwards. The `rename.pre` / `rename.post` debug entries show whether the cache synced and whether the editor caught up on its own.

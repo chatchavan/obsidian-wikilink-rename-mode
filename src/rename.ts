@@ -239,24 +239,33 @@ async function commit(app: App, view: EditorView, p: Pending) {
 
 /**
  * Renames `file` to `newPath` while keeping Obsidian's rewrite of this editor's links out of
- * undo history. Saves first so the metadata cache positions match the editor.
+ * undo history.
+ *
+ * Obsidian's link updater edits the note on disk using the metadata cache's positions, and
+ * reloads an open editor only when it has no unsaved changes. So: save first, wait until the
+ * cache's link positions match the editor, rename, then make sure the editor picked up the
+ * new disk content (and apply it here if Obsidian did not).
  */
 export async function renameFile(app: App, view: EditorView, file: TFile, newPath: string) {
 	const md = view.state.field(editorInfoField, false);
-	const own = md?.file;
+	const own = md instanceof MarkdownView ? md.file : null;
 	view.dispatch({ effects: setInFlight.of(true), annotations: ours.of(true) });
 	try {
 		if (md instanceof MarkdownView && own) {
-			const onDisk = await app.vault.read(own);
-			if (onDisk !== view.state.doc.toString()) {
-				const changed = waitForCacheChange(app, own, 1000);
-				await md.save();
-				await changed;
-			}
+			await md.save();
+			const synced = await until(() => cacheMatches(app, own, view.state.doc.toString()), 2000);
+			dlog("rename.pre", { synced });
 		}
 		await app.fileManager.renameFile(file, newPath);
-		// The editor is rewritten asynchronously; give it a moment to arrive.
-		await sleep(300);
+		if (own) {
+			let disk = "";
+			const caughtUp = await until(async () => {
+				disk = await app.vault.read(own);
+				return disk === view.state.doc.toString();
+			}, 1500);
+			dlog("rename.post", { caughtUp });
+			if (!caughtUp) applyText(view, disk);
+		}
 		return true;
 	} catch (e) {
 		new Notice(`Rename failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -266,18 +275,34 @@ export async function renameFile(app: App, view: EditorView, file: TFile, newPat
 	}
 }
 
-function waitForCacheChange(app: App, file: TFile, timeout: number): Promise<void> {
-	return new Promise((resolve) => {
-		const ref = app.metadataCache.on("changed", (f) => {
-			if (f.path === file.path) done();
-		});
-		const timer = window.setTimeout(done, timeout);
-		function done() {
-			app.metadataCache.offref(ref);
-			window.clearTimeout(timer);
-			resolve();
-		}
+/** True when every cached link of `file` sits at the same text in `text`. */
+function cacheMatches(app: App, file: TFile, text: string): boolean {
+	const cache = app.metadataCache.getFileCache(file);
+	if (!cache) return false;
+	const refs = [...(cache.links ?? []), ...(cache.embeds ?? [])];
+	return refs.every((r) => text.slice(r.position.start.offset, r.position.end.offset) === r.original);
+}
+
+/** Replaces the editor content with `text` as one minimal, history-free change. */
+function applyText(view: EditorView, text: string) {
+	const cur = view.state.doc.toString();
+	let a = 0;
+	while (a < cur.length && a < text.length && cur[a] === text[a]) a++;
+	let b = 0;
+	while (b < cur.length - a && b < text.length - a && cur[cur.length - 1 - b] === text[text.length - 1 - b]) b++;
+	view.dispatch({
+		changes: { from: a, to: cur.length - b, insert: text.slice(a, text.length - b) },
+		annotations: [ours.of(true), noHistory],
 	});
+}
+
+async function until(test: () => boolean | Promise<boolean>, timeout: number): Promise<boolean> {
+	const end = Date.now() + timeout;
+	for (;;) {
+		if (await test()) return true;
+		if (Date.now() > end) return false;
+		await sleep(50);
+	}
 }
 
 function sleep(ms: number) {
