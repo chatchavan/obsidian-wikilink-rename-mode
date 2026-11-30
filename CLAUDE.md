@@ -1,21 +1,25 @@
 # Wikilink Rename Mode
 
-An Obsidian plugin (TypeScript, esbuild): a per-tab Rename mode in which editing a wikilink's file name renames the linked file. User docs are in `README.md`. The spec, the rename and undo mechanism, and the pitfalls are in `docs-dev/design.md`; read it before changing `src/rename.ts` or `src/undo.ts`.
+An Obsidian plugin (TypeScript, esbuild): per-tab Rename modes (live and batch) in which editing a wikilink's file name renames the linked file. User docs are in `README.md`. The spec, the rename and undo mechanism, and the pitfalls are in `docs-dev/design.md`; read it before changing `src/rename.ts` or `src/undo.ts`.
 
 ## Layout
 
-- `src/main.ts`: plugin, command, view-header icon, turning the mode off in Reading view.
-- `src/mode.ts`: the Rename mode state field, the editor class for the red bar, and the label.
-- `src/links.ts`: wikilink parsing and the file-name range.
-- `src/rename.ts`: the pending edit, the history filter, commit on leave or Enter, and `renameFile` (save, rename, in-flight).
-- `src/undo.ts`: `invertedEffects` and replaying renames on undo and redo.
+- `src/main.ts`: plugin, commands, the header-icon menu (off / live / batch), leave prompts (switching mode, Reading view, orphaned batches).
+- `src/mode.ts`: the three-state mode field and the editor classes (`wrm-active wrm-live|wrm-batch`).
+- `src/links.ts`: wikilink parsing (whole-link and file-name ranges).
+- `src/executor.ts`: `applyRenames` (save, cache sync, index check, ordered renames with temporary names for cycles, editor catch-up, `fixupLinks`). Also `renameEffect` and the in-flight history filter.
+- `src/live.ts`: live mode (the pending edit, the history filter, commit on leave or Enter). It also exports `remap`, `editedLink` and `closeSuggest`, which batch mode reuses.
+- `src/batch.ts`: batch entries, `planItems` validation, tint decorations, commit and discard, and orphaned batches (the editor closed or switched note, so the batch is applied on disk).
+- `src/ui.ts`: the label (with Commit and Discard in batch mode) and the leave modal.
+- `src/undo.ts`: `invertedEffects` and replaying renames (a list of pairs) on undo and redo.
 - `src/debug.ts`: a ring-buffer debug log of transactions and key presses in Rename mode.
 
 ## Build and test
 
 - `npm run build && npm run install-local` installs into `~/local_git/obsidian-playground/Test Vault` (override with `VAULT=`), then run `obsidian vault="Test Vault" plugin:reload id=wikilink-rename-mode`. `Ω build Wikilink Rename Mode into Test Vault.command` does all three.
 - Test through `obsidian vault="Test Vault" eval code="…"`. Simulate typing with `cm.dispatch({changes, selection, userEvent: 'input.type'})` (deleting uses `delete.backward`), and leave the link with `cm.dispatch({selection:{anchor:0}})`. A synthetic `keydown` Enter on `cm.contentDOM` reaches the keymap. `editor.undo()` / `editor.redo()` exercise history.
-- Test notes live in `Test Vault/Rename tests/` (`RT Source`, `RT Other`, `RT Target A`, `Sub/RT Target B`, `Sub/Existing`). Before testing, take a snapshot of the Test Vault with `~/local_git/obsidian-playground/Ω Infrastructure/scripts/snapshot-vault.sh`.
+- Test notes live in `Test Vault/Rename tests/` (`RT Source`, `RT Other`, `RT Target A`, `Sub/RT Target B`, `Sub/Existing`). Batch tests rebuild `Rename tests/Batch/` (`Note`, `Other`, `A`, `B`, `S1`, `S2`, `Taken`).
+- Leave prompts are Obsidian modals. Drive them with `document.querySelector('.modal-container .modal')` and click its buttons by text. Before testing, take a snapshot of the Test Vault with `~/local_git/obsidian-playground/Ω Infrastructure/scripts/snapshot-vault.sh`.
 - Dispatched transactions don't open Obsidian's link suggester, so real-key bugs need the user to reproduce them. Read `app.plugins.plugins['wikilink-rename-mode'].debugLog` afterwards (from `src/debug.ts`).
 - To see what Obsidian dispatches into an editor, wrap `cm.update` in `eval` and log each transaction's `userEvent` and `changes.toJSON()`.
 

@@ -1,32 +1,65 @@
 # Wikilink Rename Mode
 
-An Obsidian plugin (proof of concept, desktop only). It adds a per-tab **Rename mode**. While the mode is on, editing the file-name part of a wikilink renames the linked file, and Obsidian updates every link to it.
+An Obsidian plugin (proof of concept, desktop only) that renames files by editing their wikilinks. It adds two per-tab Rename modes:
 
-## Usage
+- **Live:** each edited link renames its file as soon as you leave the link.
+- **Batch:** you edit any number of links, review them, and rename all the files at once.
 
-1. Turn Rename mode on in a note. Use the command **Wikilink Rename Mode: Toggle Rename mode** (it has no default hotkey) or the text-cursor icon in the tab header. A red bar appears on the editor's left edge, and a red **RENAME MODE** label appears at the bottom-left.
-2. Edit the name inside a link, for example `[[Meeting notes]]` → `[[Meeting notes 2026]]`. The name under edit gets a wavy red underline.
-3. Move the cursor out of the link, or press **Enter**. The file is renamed.
-4. Undo the rename with **Cmd+Z** and redo it with **Cmd+Shift+Z**.
+Obsidian then updates every link to the renamed files across the vault.
 
-Other text edits normally while the mode is on.
+## Turning a mode on
 
-## Rules
+Click the text-cursor icon in the tab header and choose **Rename mode (live)**, **Rename mode (batch)** or **Rename mode off**. You can also use these commands (they have no default hotkeys):
+
+- **Toggle Rename mode (live)**
+- **Toggle Rename mode (batch)**
+- **Commit batch renames**
+- **Discard batch renames**
+
+While a mode is on, a red bar runs down the editor's left edge and a red label sits at the bottom-left.
+
+## Live mode
+
+1. Edit the name inside a link, for example `[[Meeting notes]]` → `[[Meeting notes 2026]]`. The name under edit gets a wavy red underline.
+2. Move the cursor out of the link, or press **Enter**. The file is renamed.
+3. **Cmd+Z** undoes the rename and **Cmd+Shift+Z** redoes it.
+
+If the new name is refused (see the rules below), a notice explains why and the old text comes back.
+
+## Batch mode
+
+1. Edit the names of as many links as you like. Each edited link gets a yellow tint. Hover over it to see `Old → New`.
+2. A link turns red when its new name has a problem. The hover text says what's wrong. Problems include:
+   - two links to the same file with different new names
+   - a name that already exists
+   - two files renamed to the same name
+   - an invalid name
+3. The label shows `RENAME MODE (BATCH) · N changes · M problems`, with **Commit** and **Discard** buttons.
+4. **Commit** checks the whole batch first. If anything has a problem, nothing is renamed. Otherwise every file is renamed together. Chains and swaps (`A → B` together with `B → A`) work: the plugin uses a temporary name where needed.
+5. One **Cmd+Z** undoes the whole batch, and **Cmd+Shift+Z** redoes it.
+6. **Discard** puts the original names back.
+
+Leaving batch mode with uncommitted edits asks first:
+- Switching the mode or going to Reading view offers **Commit**, **Discard** or **Cancel**.
+- Closing the tab or opening another note in it offers **Commit** or **Discard**. That choice is applied to the note on disk, and it can't be undone.
+
+## Rules (both modes)
 
 - Only the file name counts. For `[[folder/Name.png#Heading|alias]]`, you edit `Name`. The folder, extension, heading and alias edit like normal text, and the file stays in its folder.
-- Works with `[[…]]` and `![[…]]`, for notes and attachments.
-- A link that points to no file edits like normal text.
-- A rename is refused (with a notice, and the old text comes back) when the new name already exists in that folder, is empty, has leading or trailing spaces, or contains `\ / : # ^ [ ] | * " < > ?`.
+- Works with `[[…]]` and `![[…]]`, for notes and attachments. A link that points to no file edits like normal text.
+- A new name is refused when it already exists in that folder (ignoring case), is empty, has leading or trailing spaces, or contains `\ / : # ^ [ ] | * " < > ?`.
 - No alias is added for the old name.
-- The mode turns off when the tab switches to Reading view, opens another note, or closes.
-- Obsidian rewrites links after a rename following your **Files and links → New link format** setting. With "Shortest path", `[[Sub/Old]]` can become `[[New]]`.
+- Typing inside a link name isn't an undo step of its own. Cmd+Z undoes whole renames, not the letters you typed in a name. To undo uncommitted batch edits, use **Discard**.
+- Obsidian's link suggestions are closed while you edit a link name.
+- Obsidian rewrites links following your **Files and links → New link format** setting. With "Shortest path", `[[Sub/Old]]` can become `[[New]]`.
+- Reading view, opening another note in the tab, or closing it turns the mode off.
 
 ## Known limitations
 
-- If you switch the tab to another note before leaving an edited link, nothing is renamed and the link keeps the new, unresolved name.
-- Undo works only in the tab where the rename happened, and only while that tab keeps its history (it is lost when the tab opens another note).
-- Undo is refused if the original name has been taken in the meantime.
-- Each rename takes a moment (up to about 1 s) because the note is saved first.
+- Live mode: if you open another note in the tab before leaving an edited link, nothing is renamed, and the link keeps the new, unresolved name.
+- Undo works only in the tab where the rename happened, and only while that tab keeps its history (the history is lost when the tab opens another note). Undo is refused if a name has been taken in the meantime.
+- If Obsidian's link updater misses a link, the plugin repairs it in the edited note only, not in other notes.
+- Each commit takes a moment (up to about 1 s) because the note is saved first.
 
 ## Build and install
 

@@ -11,6 +11,24 @@
 
 Prior art checked: Smart Rename (mnaoumov) and F2 Quick Rename both rename the link under the cursor through a prompt, not inline, and neither has a mode.
 
+## Batch mode (added 2026-11-30)
+
+- The three-state mode is chosen from a header-icon menu or commands. The red bar is shared, and the label reads `RENAME MODE (LIVE)` or `RENAME MODE (BATCH) · N changes · M problems` with Commit and Discard buttons.
+- Edited links are tracked as entries, re-anchored after every change like the live pending edit. Their typing stays out of history. They are tinted yellow, or red with a reason, and the tint covers the whole link because Live Preview hides an aliased link's name. The tooltip reads `Old → New[: problem]`.
+- `planItems` checks the batch as a whole:
+  - edited links to one file must agree on the new name
+  - new names must be valid
+  - a destination must be free unless its file is renamed away in the same batch
+  - no two files may get the same destination (compared ignoring case)
+  Any problem blocks the commit.
+- `applyRenames` repeatedly renames an item whose destination is free. When only a cycle is left, it moves one file to `<name>.wrm-<timestamp>` first.
+- A commit is one history event carrying `renameEffect([...pairs])`. Undo replays the inverted pairs through the same executor.
+- Leaving with uncommitted edits:
+  - Mode switch: Commit / Discard / Cancel.
+  - Reading view: switches back to editing, then asks Commit / Discard / Cancel. In Reading view, `MarkdownView.save()` writes the view's stored data, not the editor's text, so a discard there was lost.
+  - Tab closed or another note opened: the batch view plugin's `destroy` hands the edits over as an orphan. The user picks Commit or Discard, and it is applied on disk (`vault.process`, then `applyRenames(app, null, …)`). There is no undo.
+  - Plugin unload: Obsidian removes editor extensions before `onunload`, so the state fields are already gone there. The `destroy` hook resets the edits in the editor directly.
+
 ## How a rename is applied
 
 Obsidian's link updater (`fileManager.renameFile` with "Automatically update internal links") rewrites links at the positions in the metadata cache. In an open editor it dispatches a minimal-diff transaction with `userEvent: "set"`, and **that transaction is added to undo history** (verified with Obsidian 1.14.4).
