@@ -43,6 +43,17 @@ Leaving batch mode with uncommitted edits asks first:
 - Switching the mode or going to Reading view offers **Commit**, **Discard** or **Cancel**.
 - Closing the tab or opening another note in it offers **Commit** or **Discard**. That choice is applied to the note on disk, and it can't be undone.
 
+Each live rename shows one notice, for example `Renamed "Old" → "New" · updated 3 links`. A batch shows one notice in total, for example `Renamed 4 files · updated 9 links`.
+
+## Settings and bug reports
+
+**Settings → Wikilink Rename Mode** has:
+
+- **Record debug log** (on by default). While a Rename mode is on, records editor changes, key presses and rename decisions. The log is kept in the plugin folder as `debug-log.jsonl`. It contains lines of your notes around the edited links.
+- **Keep entries for:** 1 day (default), 7 days or 30 days. Older entries are deleted.
+- **Show log** opens the log with **Copy to clipboard** and **Open GitHub Issues** buttons. **Clear log** empties it.
+- **Report a bug** links to the [GitHub Issues page](https://github.com/chatchavan/obsidian-wikilink-rename-mode/issues). Describe what you did and paste the copied log, after checking it for anything private.
+
 ## Rules (both modes)
 
 - Only the file name counts. For `[[folder/Name.png#Heading|alias]]`, you edit `Name`. The folder, extension, heading and alias edit like normal text, and the file stays in its folder.

@@ -29,6 +29,11 @@ Prior art checked: Smart Rename (mnaoumov) and F2 Quick Rename both rename the l
   - Tab closed or another note opened: the batch view plugin's `destroy` hands the edits over as an orphan. The user picks Commit or Discard, and it is applied on disk (`vault.process`, then `applyRenames(app, null, …)`). There is no undo.
   - Plugin unload: Obsidian removes editor extensions before `onunload`, so the state fields are already gone there. The `destroy` hook resets the edits in the editor directly.
 
+## Notices and debug log (added 2026-11-30)
+
+- Obsidian shows "Updated N links in M files." after every `fileManager.renameFile`. Its `Notice` constructor builds the DOM directly (no `setMessage` call to patch). So while each rename runs, a `MutationObserver` on `document.body` removes new `.notice` elements whose text contains a digit, and sums their link counts. Renames to temporary names aren't counted. The plugin then shows one notice per live rename, per batch, and per undo or redo. Risk: an unrelated notice with a number that appears during the few ms of a rename is hidden too.
+- The debug log is on by default with 1-day retention, so the first occurrence of a bug is already recorded. It holds note text (the line at the cursor), which is why Show log warns before you copy it into a public issue.
+
 ## How a rename is applied
 
 Obsidian's link updater (`fileManager.renameFile` with "Automatically update internal links") rewrites links at the positions in the metadata cache. In an open editor it dispatches a minimal-diff transaction with `userEvent: "set"`, and **that transaction is added to undo history** (verified with Obsidian 1.14.4).

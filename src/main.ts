@@ -6,7 +6,8 @@ import { commitOnEnter, liveExtension, pendingField } from "./live";
 import { batchExtension, batchField, commitBatch, discardBatch, hasBatchChanges, plan, resetInView, resolveOrphan } from "./batch";
 import { askLeave, labelExtension } from "./ui";
 import { undoExtension } from "./undo";
-import { debugExtension, debugLog } from "./debug";
+import { debugExtension, debugLog, logHeader } from "./debug";
+import { DEFAULT_SETTINGS, RenameModeSettingTab, Settings } from "./settings";
 
 const ICON = "text-cursor-input";
 
@@ -15,9 +16,20 @@ export default class WikilinkRenameModePlugin extends Plugin {
 	/** Views with a leave prompt open, so layout changes don't ask twice. */
 	private asking = new WeakSet<EditorView>();
 	private unloading = false;
-	debugLog = debugLog;
+	settings: Settings = { ...DEFAULT_SETTINGS };
+
+	/** The debug log entries, for `obsidian eval`. */
+	get debugLog() {
+		return debugLog.entries;
+	}
 
 	async onload() {
+		this.settings = { ...DEFAULT_SETTINGS, ...((await this.loadData()) as Partial<Settings> | null) };
+		debugLog.enabled = this.settings.debugLog;
+		debugLog.retentionDays = this.settings.logRetentionDays;
+		await debugLog.init(this.app, this.manifest.dir ?? "", logHeader(this.manifest.version));
+		this.addSettingTab(new RenameModeSettingTab(this.app, this));
+
 		this.registerEditorExtension([
 			modeExtension,
 			executorExtension,
@@ -87,8 +99,13 @@ export default class WikilinkRenameModePlugin extends Plugin {
 		this.app.workspace.onLayoutReady(() => this.syncViews());
 	}
 
+	async saveSettings() {
+		await this.saveData(this.settings);
+	}
+
 	onunload() {
 		this.unloading = true;
+		void debugLog.flush();
 		for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
 			if (!(leaf.view instanceof MarkdownView)) continue;
 			this.actions.get(leaf.view)?.remove();

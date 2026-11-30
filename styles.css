@@ -70,3 +70,15 @@
 	background-color: rgba(var(--color-red-rgb), 0.35);
 	border-radius: 2px;
 }
+
+/* Debug log modal. */
+.wrm-log-text {
+	width: 100%;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	white-space: pre;
+}
+.wrm-log-warning {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
